@@ -231,6 +231,15 @@ class RemoteSessionService : Service() {
                     }
                 }
             }
+            socket?.on("viewer:disconnected") {
+                mainHandler.post {
+                    if (!stopping) {
+                        closePeer()
+                        broadcastState("ブラウザ未接続。Androidの共有は継続中です")
+                        updateNotification("共有中・ブラウザ未接続")
+                    }
+                }
+            }
             socket?.on("session:ended") {
                 mainHandler.post {
                     if (!stopping) {
