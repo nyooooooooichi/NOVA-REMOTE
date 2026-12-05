@@ -70,8 +70,14 @@ async function startViewerPeer() {
   controlChannel = peer.createDataChannel("nova-control", { ordered: false, maxRetransmits: 1 });
   controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
-  peer.ontrack = (event) => {
+  peer.ontrack = async (event) => {
     const video = $("remoteVideo");
+    // Mobile browsers commonly require muted inline playback for WebRTC autoplay.
+    video.autoplay = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
     const stream = event.streams && event.streams[0]
       ? event.streams[0]
       : new MediaStream([event.track]);
@@ -79,7 +85,18 @@ async function startViewerPeer() {
     video.style.display = "block";
     setLive(true);
     status("映像トラックを受信しました。映像データを待っています…");
-    video.play().catch((error) => status("映像再生エラー: " + (error?.message || "autoplay")));
+    try {
+      await video.play();
+    } catch (error) {
+      status("スマホの自動再生がブロックされました。映像部分を一度タップしてください。");
+      const resumePlayback = () => {
+        video.play().then(() => {
+          status("Android画面を表示中です。");
+        }).catch(() => {});
+      };
+      video.addEventListener("click", resumePlayback, { once: true });
+      video.addEventListener("touchend", resumePlayback, { once: true });
+    }
   };
   $("remoteVideo").onloadedmetadata = () => {
     status("映像を受信しました。画面サイズ: " + $("remoteVideo").videoWidth + "×" + $("remoteVideo").videoHeight);
