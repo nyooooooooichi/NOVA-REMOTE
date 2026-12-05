@@ -298,7 +298,7 @@ class RemoteSessionService : Service() {
                         buffer.data.get(bytes)
                         try {
                             val packet = JSONObject(String(bytes, Charsets.UTF_8))
-                            if (packet.optString("type") == "gesture" && approved) {
+                            if (packet.optString("type").startsWith("gesture") && approved) {
                                 RemoteAccessibilityService.dispatch(packet)
                             }
                         } catch (_: Exception) { }
@@ -432,6 +432,7 @@ class RemoteSessionService : Service() {
     }
 
     private fun closePeer() {
+        RemoteAccessibilityService.cancelGesture()
         peer?.close()
         peer?.dispose()
         peer = null
