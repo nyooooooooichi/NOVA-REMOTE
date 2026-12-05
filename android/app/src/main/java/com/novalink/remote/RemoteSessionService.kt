@@ -204,7 +204,12 @@ class RemoteSessionService : Service() {
             }
             socket?.on("signal") { args ->
                 val payload = args.firstOrNull() as? JSONObject ?: return@on
-                handleSignal(payload)
+                try {
+                    handleSignal(payload)
+                } catch (error: Throwable) {
+                    broadcastState("映像接続処理でエラー: ${error.javaClass.simpleName}: ${error.message ?: "unknown"}")
+                    closePeer()
+                }
             }
             socket?.on("session:ended") {
                 broadcastState("リモート側でセッションが終了しました")
@@ -222,11 +227,12 @@ class RemoteSessionService : Service() {
 
     private fun createPeer() {
         if (peer != null) return
+        val factory = peerFactory ?: throw IllegalStateException("WebRTC factory is not initialized")
         val config = PeerConnection.RTCConfiguration(configuredIceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
-        peer = peerFactory?.createPeerConnection(config, object : PeerConnection.Observer {
+        peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
                 broadcastState("映像接続: ${state.name}")
@@ -271,7 +277,11 @@ class RemoteSessionService : Service() {
             override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
             override fun onRemoveTrack(receiver: RtpReceiver) = Unit
         })
-        videoTrack?.let { peer?.addTrack(it, listOf("nova-screen-stream")) }
+        val activePeer = peer ?: throw IllegalStateException("WebRTC peer creation failed")
+        videoTrack?.let { track ->
+            val result = activePeer.addTrack(track, listOf("nova-screen-stream"))
+            if (result == null) throw IllegalStateException("Screen video track could not be added")
+        }
     }
 
     private fun handleSignal(payload: JSONObject) {
