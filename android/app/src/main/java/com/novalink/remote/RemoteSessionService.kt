@@ -32,6 +32,8 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.ScreenCapturerAndroid
 import java.nio.ByteBuffer
+import java.net.HttpURLConnection
+import java.net.URL
 
 class RemoteSessionService : Service() {
     private var socket: Socket? = null
@@ -46,6 +48,7 @@ class RemoteSessionService : Service() {
     private var stopping = false
     private var pendingApproval = false
     private val pendingIce = mutableListOf<IceCandidate>()
+    @Volatile private var configuredIceServers: List<PeerConnection.IceServer> = defaultIceServers()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -134,6 +137,50 @@ class RemoteSessionService : Service() {
             stopSession()
             return
         }
+        Thread {
+            loadIceServers(url)
+            connectSocket(url)
+        }.start()
+    }
+
+    private fun loadIceServers(baseUrl: String) {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(baseUrl.trimEnd('/') + "/ice-config").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val array = root.optJSONArray("iceServers") ?: return
+            val loaded = mutableListOf<PeerConnection.IceServer>()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val urls = item.opt("urls")
+                val urlList = when (urls) {
+                    is org.json.JSONArray -> (0 until urls.length()).mapNotNull { urls.optString(it).takeIf(String::isNotBlank) }
+                    is String -> listOf(urls)
+                    else -> emptyList()
+                }
+                for (iceUrl in urlList) {
+                    val builder = PeerConnection.IceServer.builder(iceUrl)
+                    val username = item.optString("username")
+                    val credential = item.optString("credential")
+                    if (username.isNotBlank()) builder.setUsername(username)
+                    if (credential.isNotBlank()) builder.setPassword(credential)
+                    loaded.add(builder.createIceServer())
+                }
+            }
+            if (loaded.isNotEmpty()) configuredIceServers = loaded
+        } catch (_: Exception) {
+            // Keep the built-in STUN fallback when the optional ICE config endpoint is unavailable.
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun connectSocket(url: String) {
         try {
             socket = IO.socket(url, IO.Options.builder().setReconnection(true).build())
             socket?.on(Socket.EVENT_CONNECT) {
@@ -174,11 +221,7 @@ class RemoteSessionService : Service() {
 
     private fun createPeer() {
         if (peer != null) return
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-        )
-        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+        val config = PeerConnection.RTCConfiguration(configuredIceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
@@ -346,6 +389,10 @@ class RemoteSessionService : Service() {
     }
 
     companion object {
+        private fun defaultIceServers() = listOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+        )
         const val ACTION_START = "com.novalink.remote.START"
         const val ACTION_STOP = "com.novalink.remote.STOP"
         const val ACTION_APPROVE = "com.novalink.remote.APPROVE"
