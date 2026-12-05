@@ -139,7 +139,7 @@ class RemoteSessionService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val scale = minOf(1f, 1440f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
+        val scale = minOf(1f, 1080f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = (metrics.widthPixels * scale).toInt().let { if (it % 2 == 0) it else it - 1 }
         val height = (metrics.heightPixels * scale).toInt().let { if (it % 2 == 0) it else it - 1 }
         capturer!!.startCapture(width.coerceAtLeast(2), height.coerceAtLeast(2), 30)
@@ -310,7 +310,7 @@ class RemoteSessionService : Service() {
             try {
                 val parameters = sender.parameters
                 parameters.encodings.forEach { encoding ->
-                    encoding.maxBitrateBps = 2_500_000
+                    encoding.maxBitrateBps = 1_500_000
                     encoding.maxFramerate = 30
                 }
                 if (!sender.setParameters(parameters)) {
