@@ -35,7 +35,32 @@ async function startViewerPeer() {
   controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = (event) => {
-    const video = $("remoteVideo");
+    const viewport = document.querySelector(".viewport");
+const fullscreenButton = $("fullscreenBtn");
+function syncFullscreenButton() {
+  const active = document.fullscreenElement === viewport || viewport.classList.contains("is-fullscreen");
+  fullscreenButton.textContent = active ? "⤢ 全画面解除" : "⛶ 全画面";
+  fullscreenButton.setAttribute("aria-label", active ? "全画面を解除" : "全画面表示");
+}
+fullscreenButton.addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement === viewport) {
+      await document.exitFullscreen();
+    } else if (document.fullscreenEnabled && viewport.requestFullscreen) {
+      await viewport.requestFullscreen();
+    } else {
+      viewport.classList.toggle("is-fullscreen");
+      document.body.classList.toggle("fullscreen-open", viewport.classList.contains("is-fullscreen"));
+    }
+    syncFullscreenButton();
+  } catch (error) {
+    status("全画面表示に切り替えられません: " + (error?.message || "unsupported"));
+  }
+});
+document.addEventListener("fullscreenchange", syncFullscreenButton);
+syncFullscreenButton();
+
+const video = $("remoteVideo");
     const stream = event.streams && event.streams[0]
       ? event.streams[0]
       : new MediaStream([event.track]);
