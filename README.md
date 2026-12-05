@@ -28,16 +28,16 @@ npm start
 
 Open `http://localhost:3000`.
 
-## Current status (0.2.0)
+## Current status (0.3.0 development)
 
-- Web UI moved to `web/`.
-- Signaling server moved to `server/`.
-- Six-digit pairing code with a five-minute expiry.
-- Host approval gate before signaling is relayed.
-- Basic per-socket pairing-attempt throttling.
-- Android app requirements documented in `android/README.md`.
+- Web UI moved to `web/`; signaling server moved to `server/`.
+- Six-digit pairing code with five-minute expiry and basic attempt throttling.
+- Android host app scaffold: MediaProjection capture, foreground service, approval prompt, and AccessibilityService gesture dispatch.
+- WebRTC viewer negotiation and a separate DataChannel for normalized gesture packets.
+- Browser pointer coordinates are mapped against the actual video content, excluding letterbox bars.
+- GitHub Actions workflow builds a debug APK artifact on Android source changes.
 
-**Important:** The current version is still a pairing/signaling prototype. It does not yet capture the Android screen, establish a WebRTC video stream, or perform remote touch input. Those features require the Android companion app and explicit Android permissions.
+**Important:** This is an early integration build, not a verified release. End-to-end streaming and remote gestures have not yet been tested on the SCG07. The standard Android AccessibilityService gesture API dispatches a completed tap/swipe/long-press gesture; it is not raw continuous multitouch injection. Internet connections behind restrictive NATs may require a TURN server.
 
 ## Platform design
 
