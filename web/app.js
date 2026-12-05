@@ -5,6 +5,18 @@ let controlChannel = null;
 let pendingIce = [];
 let gesture = null;
 let lastPointAt = 0;
+const savedCode = localStorage.getItem("novaRemoteCode") || "";
+if (savedCode) $("code").value = savedCode;
+
+function requestViewerConnection() {
+  const code = $("code").value.trim();
+  if (!/^\d{6}$/.test(code)) return status("6桁のコードを入力してください。");
+  localStorage.setItem("novaRemoteCode", code);
+  const viewerToken = localStorage.getItem("novaRemoteToken:" + code) || "";
+  socket.emit("viewer:request", { code, viewerToken }, (result) => {
+    status(result?.ok ? (result.waitingForApproval ? "Android側の承認を待っています。" : "登録済み端末に再接続しています。") : (result?.error || "接続できません。コードを確認してください。"));
+  });
+}
 
 function status(message) { $("viewerStatus").textContent = message; }
 const remoteVideo = $("remoteVideo");
@@ -163,14 +175,16 @@ function finishGesture(event) {
 video.addEventListener("pointerup", finishGesture);
 video.addEventListener("pointercancel", () => { gesture = null; });
 
-$("connect").addEventListener("click", () => {
-  const code = $("code").value.trim();
-  if (!/^\d{6}$/.test(code)) return status("6桁のコードを入力してください。");
-  socket.emit("viewer:request", { code }, (result) => {
-    status(result?.ok ? "Android側の承認を待っています。" : (result?.error || "接続できません。コードを確認してください。"));
-  });
+$("connect").addEventListener("click", requestViewerConnection);
+
+socket.once("connect", () => {
+  if (/^\d{6}$/.test(savedCode)) requestViewerConnection();
 });
-socket.on("session:approval", async ({ approved }) => {
+socket.on("session:approval", async ({ approved, viewerToken }) => {
+  const code = $("code").value.trim();
+  if (approved && viewerToken && /^\d{6}$/.test(code)) {
+    localStorage.setItem("novaRemoteToken:" + code, viewerToken);
+  }
   if (!approved) {
     closePeer();
     return status("接続は拒否されました。");
@@ -187,6 +201,9 @@ socket.on("signal", (payload) => handleSignal(payload).catch((error) => {
 }));
 socket.on("session:ended", () => {
   closePeer();
-  status("セッションが終了しました。");
+  const code = $("code").value.trim();
+  if (/^\d{6}$/.test(code)) localStorage.removeItem("novaRemoteToken:" + code);
+  status("Android側でセッションが停止しました。");
 });
-window.addEventListener("beforeunload", () => socket.emit("session:stop"));
+// Closing or refreshing this page only disconnects the viewer.
+// The Android host remains active until the Android user presses Stop.
