@@ -20,33 +20,65 @@ function requestViewerConnection() {
 
 function status(message) { $("viewerStatus").textContent = message; }
 const remoteVideo = $("remoteVideo");
+const viewport = document.querySelector(".viewport");
 const fullscreenButton = $("fullscreenBtn");
+const playButton = $("playVideoBtn");
+function isFullscreen() {
+  return document.fullscreenElement === viewport || viewport.classList.contains("is-fullscreen");
+}
 function syncFullscreenButton() {
-  const active = document.fullscreenElement === remoteVideo || remoteVideo.classList.contains("is-fullscreen");
-  fullscreenButton.textContent = active ? "⤢ 全画面解除" : "⛶ 全画面";
+  const active = isFullscreen();
+  fullscreenButton.textContent = active ? "全画面解除" : "全画面";
   fullscreenButton.setAttribute("aria-label", active ? "全画面を解除" : "全画面表示");
+}
+async function exitViewerFullscreen() {
+  if (document.fullscreenElement === viewport) {
+    await document.exitFullscreen();
+  } else {
+    viewport.classList.remove("is-fullscreen");
+    document.body.classList.remove("fullscreen-open");
+  }
+  syncFullscreenButton();
 }
 fullscreenButton.addEventListener("click", async () => {
   try {
-    if (document.fullscreenElement === remoteVideo) {
-      await document.exitFullscreen();
-    } else if (document.fullscreenEnabled && remoteVideo.requestFullscreen) {
-      await remoteVideo.requestFullscreen();
+    if (isFullscreen()) {
+      await exitViewerFullscreen();
+    } else if (viewport.requestFullscreen && document.fullscreenEnabled) {
+      await viewport.requestFullscreen();
     } else {
-      remoteVideo.classList.toggle("is-fullscreen");
-      document.body.classList.toggle("fullscreen-open", remoteVideo.classList.contains("is-fullscreen"));
+      viewport.classList.add("is-fullscreen");
+      document.body.classList.add("fullscreen-open");
     }
     syncFullscreenButton();
-  } catch (error) {
-    status("全画面表示に切り替えられません: " + (error?.message || "unsupported"));
+  } catch (_) {
+    // iOS Safari does not consistently support element fullscreen; use CSS fullscreen.
+    viewport.classList.add("is-fullscreen");
+    document.body.classList.add("fullscreen-open");
+    syncFullscreenButton();
   }
 });
 document.addEventListener("fullscreenchange", syncFullscreenButton);
+playButton.addEventListener("click", async () => {
+  try {
+    await remoteVideo.play();
+    playButton.classList.add("hidden");
+    status("Android画面を表示中です。");
+  } catch (_) {
+    status("映像を再生できません。接続状態を確認してください。");
+  }
+});
+remoteVideo.addEventListener("playing", () => playButton.classList.add("hidden"));
+remoteVideo.addEventListener("pause", () => {
+  if (remoteVideo.srcObject) playButton.classList.remove("hidden");
+});
 syncFullscreenButton();
 function setLive(on) {
   $("liveState").textContent = on ? "CONNECTED" : "OFFLINE";
-  $("remoteVideo").style.display = on ? "block" : "none";
-  document.querySelector(".placeholder").style.display = on ? "none" : "block";
+  viewport.classList.toggle("is-live", on);
+  remoteVideo.style.display = on ? "block" : "none";
+  $("placeholder").style.display = on ? "none" : "block";
+  if (!on) playButton.classList.add("hidden");
 }
 function closePeer() {
   if (controlChannel) { try { controlChannel.close(); } catch (_) {} }
@@ -88,11 +120,11 @@ async function startViewerPeer() {
     video.srcObject = stream;
     video.style.display = "block";
     setLive(true);
-    status("映像トラックを受信しました。映像データを待っています…");
+    status("映像トラックを受信しました。映像データを待っています…");\n    playButton.classList.remove("hidden");
     try {
       await video.play();
     } catch (error) {
-      status("スマホの自動再生がブロックされました。映像部分を一度タップしてください。");
+      status("自動再生がブロックされました。右下ではなく中央の「映像を再生」を押してください。");\n      playButton.classList.remove("hidden");
       const resumePlayback = () => {
         video.play().then(() => {
           status("Android画面を表示中です。");
