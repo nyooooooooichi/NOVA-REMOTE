@@ -52,7 +52,7 @@ class RemoteAccessibilityService : AccessibilityService() {
         val duration = when (kind) {
             "tap" -> 70L
             "longpress" -> max(550L, requested).coerceAtMost(5000L)
-            else -> max(80L, requested).coerceAtMost(2500L)
+            else -> max(70L, min(220L, requested / 3L))
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
