@@ -139,10 +139,10 @@ class RemoteSessionService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val scale = minOf(1f, 1280f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
+        val scale = minOf(1f, 1920f / maxOf(metrics.widthPixels, metrics.heightPixels).toFloat())
         val width = (metrics.widthPixels * scale).toInt().let { if (it % 2 == 0) it else it - 1 }
         val height = (metrics.heightPixels * scale).toInt().let { if (it % 2 == 0) it else it - 1 }
-        capturer!!.startCapture(width.coerceAtLeast(2), height.coerceAtLeast(2), 24)
+        capturer!!.startCapture(width.coerceAtLeast(2), height.coerceAtLeast(2), 30)
         videoTrack = peerFactory!!.createVideoTrack("nova-screen", videoSource)
         videoTrack!!.setEnabled(true)
     }
@@ -303,8 +303,22 @@ class RemoteSessionService : Service() {
         })
         val activePeer = peer ?: throw IllegalStateException("WebRTC peer creation failed")
         videoTrack?.let { track ->
-            val result = activePeer.addTrack(track, listOf("nova-screen-stream"))
-            if (result == null) throw IllegalStateException("Screen video track could not be added")
+            val sender = activePeer.addTrack(track, listOf("nova-screen-stream"))
+                ?: throw IllegalStateException("Screen video track could not be added")
+            // Screen sharing benefits from a higher bitrate and a 30 fps ceiling.
+            // WebRTC still adapts below this ceiling when the network is constrained.
+            try {
+                val parameters = sender.parameters
+                parameters.encodings.forEach { encoding ->
+                    encoding.maxBitrateBps = 4_000_000
+                    encoding.maxFramerate = 30
+                }
+                if (!sender.setParameters(parameters)) {
+                    broadcastState("映像品質設定を適用できませんでした。自動設定で続行します")
+                }
+            } catch (error: Exception) {
+                broadcastState("映像品質設定は自動調整です: ${error.message ?: "unknown"}")
+            }
         }
     }
 
