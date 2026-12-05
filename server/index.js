@@ -130,7 +130,13 @@ io.on("connection", (socket) => {
       io.to(room.viewerId).emit("session:approval", { approved: false });
     }
     if (!room.approved && room.viewerId) {
+      const viewer = io.sockets.sockets.get(room.viewerId);
       io.to(room.viewerId).emit("session:ended", { reason: "denied" });
+      if (viewer) {
+        viewer.leave(code);
+        delete viewer.data.room;
+        delete viewer.data.role;
+      }
       room.viewerId = null;
     }
   });
