@@ -120,11 +120,13 @@ async function startViewerPeer() {
     video.srcObject = stream;
     video.style.display = "block";
     setLive(true);
-    status("映像トラックを受信しました。映像データを待っています…");\n    playButton.classList.remove("hidden");
+    status("映像トラックを受信しました。映像データを待っています…");
+    playButton.classList.remove("hidden");
     try {
       await video.play();
     } catch (error) {
-      status("自動再生がブロックされました。右下ではなく中央の「映像を再生」を押してください。");\n      playButton.classList.remove("hidden");
+      status("自動再生がブロックされました。右下ではなく中央の「映像を再生」を押してください。");
+      playButton.classList.remove("hidden");
       const resumePlayback = () => {
         video.play().then(() => {
           status("Android画面を表示中です。");
