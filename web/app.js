@@ -35,11 +35,21 @@ async function startViewerPeer() {
   controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = (event) => {
-    const stream = event.streams && event.streams[0];
-    if (stream) $("remoteVideo").srcObject = stream;
+    const video = $("remoteVideo");
+    const stream = event.streams && event.streams[0]
+      ? event.streams[0]
+      : new MediaStream([event.track]);
+    video.srcObject = stream;
+    video.style.display = "block";
     setLive(true);
-    $("remoteVideo").play().catch(() => {});
+    status("映像トラックを受信しました。映像データを待っています…");
+    video.play().catch((error) => status("映像再生エラー: " + (error?.message || "autoplay")));
   };
+  $("remoteVideo").onloadedmetadata = () => {
+    status("映像を受信しました。画面サイズ: " + $("remoteVideo").videoWidth + "×" + $("remoteVideo").videoHeight);
+  };
+  $("remoteVideo").onplaying = () => status("Android画面を表示中です。");
+  $("remoteVideo").onerror = () => status("映像要素エラー: " + ($("remoteVideo").error?.message || "再生できません"));
   peer.onicecandidate = (event) => {
     if (event.candidate) socket.emit("signal", { type: "ice", candidate: event.candidate.toJSON() });
   };
