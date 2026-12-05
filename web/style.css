@@ -8,3 +8,12 @@
 .viewport:fullscreen .placeholder,.viewport.is-fullscreen .placeholder{display:none!important}
 body.fullscreen-open{overflow:hidden}
 @media(max-width:480px){.screen-actions{gap:6px}.fullscreen-btn{padding:7px 9px;font-size:11px}}
+
+/* Fullscreen the video element itself to preserve its complete frame. */
+video:fullscreen,video.is-fullscreen{
+  width:100vw!important;height:100vh!important;
+  max-width:100vw!important;max-height:100vh!important;
+  object-fit:contain!important;background:#000!important;
+  border:0!important;border-radius:0!important;cursor:default;
+}
+video.is-fullscreen{position:fixed!important;inset:0!important;z-index:99999!important}
