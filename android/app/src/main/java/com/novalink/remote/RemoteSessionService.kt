@@ -222,7 +222,6 @@ class RemoteSessionService : Service() {
             override fun onAddTrack(receiver: RtpReceiver, streams: Array<org.webrtc.MediaStream>) = Unit
             override fun onTrack(transceiver: org.webrtc.RtpTransceiver) = Unit
             override fun onRemoveTrack(receiver: RtpReceiver) = Unit
-            override fun onSelectedCandidatePairChanged(event: PeerConnection.CandidatePairChangeEvent) = Unit
         })
         videoTrack?.let { peer?.addTrack(it, listOf("nova-screen-stream")) }
     }
