@@ -1,13 +1,12 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
-let role = null;
 let peer = null;
 let controlChannel = null;
 let pendingIce = [];
 let gesture = null;
 let lastPointAt = 0;
 
-function status(id, message) { $(id).textContent = message; }
+function status(message) { $("viewerStatus").textContent = message; }
 function setLive(on) {
   $("liveState").textContent = on ? "CONNECTED" : "OFFLINE";
   $("remoteVideo").style.display = on ? "block" : "none";
@@ -33,8 +32,8 @@ async function startViewerPeer() {
   const config = await iceConfig();
   peer = new RTCPeerConnection(config);
   controlChannel = peer.createDataChannel("nova-control", { ordered: true });
-  controlChannel.onopen = () => status("viewerStatus", "映像・操作チャネルを確立しました。");
-  controlChannel.onclose = () => status("viewerStatus", "操作チャネルが切断されました。");
+  controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
+  controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = (event) => {
     const stream = event.streams && event.streams[0];
     if (stream) $("remoteVideo").srcObject = stream;
@@ -47,7 +46,7 @@ async function startViewerPeer() {
   peer.onconnectionstatechange = () => {
     if (!peer) return;
     if (peer.connectionState === "failed" || peer.connectionState === "disconnected") {
-      status("viewerStatus", "映像接続が不安定です。ネットワークまたはTURN設定を確認してください。");
+      status("映像接続が不安定です。ネットワークまたはTURN設定を確認してください。");
     }
   };
   const offer = await peer.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: true });
@@ -118,67 +117,42 @@ function finishGesture(event) {
     return sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y);
   }, 0);
   const kind = distance < 0.012 ? (now >= 500 ? "longpress" : "tap") : "swipe";
-  const payload = JSON.stringify({
-    type: "gesture",
-    kind,
-    durationMs: Math.max(1, Math.min(5000, Math.round(now))),
-    points
-  });
-  if (controlChannel && controlChannel.readyState === "open") controlChannel.send(payload);
+  if (controlChannel && controlChannel.readyState === "open") {
+    controlChannel.send(JSON.stringify({
+      type: "gesture", kind,
+      durationMs: Math.max(1, Math.min(5000, Math.round(now))),
+      points
+    }));
+  }
   gesture = null;
 }
 video.addEventListener("pointerup", finishGesture);
 video.addEventListener("pointercancel", () => { gesture = null; });
 
-$("create").addEventListener("click", () => {
-  role = "host";
-  socket.emit("host:create", (result) => {
-    if (!result?.ok) return status("hostStatus", result?.error || "コードを発行できませんでした。");
-    $("hostCode").textContent = result.code;
-    $("hostCode").classList.remove("hidden");
-    status("hostStatus", "接続リクエストを待っています。");
-    $("create").disabled = true;
-  });
-});
 $("connect").addEventListener("click", () => {
   const code = $("code").value.trim();
-  if (!/^\d{6}$/.test(code)) return status("viewerStatus", "6桁のコードを入力してください。");
-  role = "viewer";
+  if (!/^\d{6}$/.test(code)) return status("6桁のコードを入力してください。");
   socket.emit("viewer:request", { code }, (result) => {
-    status("viewerStatus", result?.ok ? "Android側の承認を待っています。" : (result?.error || "接続できません。コードを確認してください。"));
+    status(result?.ok ? "Android側の承認を待っています。" : (result?.error || "接続できません。コードを確認してください。"));
   });
 });
-$("approve").addEventListener("click", () => {
-  socket.emit("host:approve", { approved: true });
-  $("approval").classList.add("hidden");
-  status("hostStatus", "接続を承認しました。");
-});
-$("deny").addEventListener("click", () => {
-  socket.emit("host:approve", { approved: false });
-  $("approval").classList.add("hidden");
-  status("hostStatus", "接続を拒否しました。");
-});
-socket.on("host:approval-request", () => $("approval").classList.remove("hidden"));
 socket.on("session:approval", async ({ approved }) => {
   if (!approved) {
     closePeer();
-    return status("viewerStatus", "接続は拒否されました。");
+    return status("接続は拒否されました。");
   }
-  status("viewerStatus", "接続を確立しています…");
+  status("接続を確立しています…");
   try { await startViewerPeer(); }
   catch (error) {
     closePeer();
-    status("viewerStatus", "接続開始に失敗しました: " + (error?.message || "unknown"));
+    status("接続開始に失敗しました: " + (error?.message || "unknown"));
   }
 });
 socket.on("signal", (payload) => handleSignal(payload).catch((error) => {
-  status("viewerStatus", "通信エラー: " + (error?.message || "unknown"));
+  status("通信エラー: " + (error?.message || "unknown"));
 }));
 socket.on("session:ended", () => {
   closePeer();
-  status(role === "host" ? "hostStatus" : "viewerStatus", "セッションが終了しました。");
-  $("approval").classList.add("hidden");
-  $("create").disabled = false;
-  $("hostCode").classList.add("hidden");
+  status("セッションが終了しました。");
 });
 window.addEventListener("beforeunload", () => socket.emit("session:stop"));
