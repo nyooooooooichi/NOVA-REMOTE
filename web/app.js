@@ -194,9 +194,9 @@ function videoPoint(event) {
   };
 }
 const video = $("remoteVideo");
-function sendControl(packet) {
+function sendControl(packet, force = false) {
   if (!controlChannel || controlChannel.readyState !== "open") return false;
-  if (controlChannel.bufferedAmount > 96 * 1024) return false;
+  if (!force && controlChannel.bufferedAmount > 96 * 1024) return false;
   controlChannel.send(JSON.stringify(packet));
   return true;
 }
@@ -234,8 +234,8 @@ video.addEventListener("pointermove", (event) => {
     });
     if (!gesture.streaming) return;
     const initialPoints = gesture.points.slice(1);
-    if (initialPoints.length) {
-      sendControl({ type: "gesture:move", points: initialPoints });
+    if (initialPoints.length && sendControl({ type: "gesture:move", points: initialPoints })) {
+      gesture.points = [gesture.points[gesture.points.length - 1]];
     }
     gesture.lastSentAt = now;
     return;
@@ -243,10 +243,9 @@ video.addEventListener("pointermove", (event) => {
 
   // Keep input near 60 Hz; the reliable ordered data channel preserves stroke order.
   if (now - gesture.lastSentAt >= 16) {
-    const points = gesture.points.splice(1);
-    if (points.length) {
-      sendControl({ type: "gesture:move", points });
-      gesture.points = [gesture.points[0] || point];
+    const points = gesture.points.slice(1);
+    if (points.length && sendControl({ type: "gesture:move", points })) {
+      gesture.points = [gesture.points[gesture.points.length - 1]];
     }
     gesture.lastSentAt = now;
   }
@@ -263,7 +262,7 @@ function finishGesture(event) {
 
   if (gesture.streaming) {
     const remaining = gesture.points.slice(1);
-    sendControl({ type: "gesture:end", points: remaining });
+    sendControl({ type: "gesture:end", points: remaining }, true);
   } else {
     const points = gesture.points;
     const distance = points.reduce((sum, p, i) =>
@@ -280,7 +279,7 @@ function finishGesture(event) {
 }
 video.addEventListener("pointerup", finishGesture);
 video.addEventListener("pointercancel", () => {
-  if (gesture?.streaming) sendControl({ type: "gesture:end", points: [] });
+  if (gesture?.streaming) sendControl({ type: "gesture:end", points: [] }, true);
   gesture = null;
 });
 
