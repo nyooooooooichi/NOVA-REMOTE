@@ -72,10 +72,14 @@ async function startViewerPeer() {
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = async (event) => {
     const video = $("remoteVideo");
-    // Mobile browsers commonly require muted inline playback for WebRTC autoplay.
+    // Mobile Safari/Chrome need inline, muted playback for WebRTC video.
     video.autoplay = true;
     video.muted = true;
+    video.defaultMuted = true;
     video.playsInline = true;
+    video.controls = false;
+    video.setAttribute("autoplay", "");
+    video.setAttribute("muted", "");
     video.setAttribute("playsinline", "");
     video.setAttribute("webkit-playsinline", "");
     const stream = event.streams && event.streams[0]
@@ -102,6 +106,16 @@ async function startViewerPeer() {
     status("映像を受信しました。画面サイズ: " + $("remoteVideo").videoWidth + "×" + $("remoteVideo").videoHeight);
   };
   $("remoteVideo").onplaying = () => status("Android画面を表示中です。");
+  $("remoteVideo").onloadeddata = () => {
+    if ($("remoteVideo").videoWidth > 0) status("Android画面を受信しています。");
+  };
+  // Returning to a mobile browser tab may suspend media playback.
+  document.addEventListener("visibilitychange", () => {
+    const video = $("remoteVideo");
+    if (!document.hidden && video.srcObject && video.paused) {
+      video.play().catch(() => status("映像部分をタップして再生してください。"));
+    }
+  });
   $("remoteVideo").onerror = () => status("映像要素エラー: " + ($("remoteVideo").error?.message || "再生できません"));
   peer.onicecandidate = (event) => {
     if (event.candidate) socket.emit("signal", { type: "ice", candidate: event.candidate.toJSON() });
