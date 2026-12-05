@@ -5,7 +5,7 @@
 - WebRTC carries the screen as a video track; Socket.IO is only the signaling path.
 - The browser decodes the stream directly through the native WebRTC stack.
 - Use hardware H.264 encode/decode when supported and let WebRTC adapt bitrate to available bandwidth.
-- A TURN relay is required for reliable connections across restrictive NATs. Configure `TURN_URL`, `TURN_USERNAME`, and `TURN_CREDENTIAL` on the signaling server. Do not commit TURN secrets.
+- A TURN relay is required for reliable connections across restrictive NATs. Configure `TURN_URL` and `TURN_SHARED_SECRET` on the signaling server. The server issues one-hour HMAC-SHA1 TURN REST credentials per ICE-config request; never expose or commit the shared secret. The TURN server must be configured with the same REST shared secret.
 
 ## Control path
 - A separate WebRTC DataChannel named `nova-control` carries normalized gesture packets.
