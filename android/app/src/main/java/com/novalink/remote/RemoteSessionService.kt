@@ -10,6 +10,8 @@ import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -37,6 +39,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class RemoteSessionService : Service() {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var socket: Socket? = null
     private var capturer: ScreenCapturerAndroid? = null
     private var peerFactory: PeerConnectionFactory? = null
@@ -204,11 +207,16 @@ class RemoteSessionService : Service() {
             }
             socket?.on("signal") { args ->
                 val payload = args.firstOrNull() as? JSONObject ?: return@on
-                try {
-                    handleSignal(payload)
-                } catch (error: Throwable) {
-                    broadcastState("映像接続処理でエラー: ${error.javaClass.simpleName}: ${error.message ?: "unknown"}")
-                    closePeer()
+                // Serialize all app-initiated PeerConnection operations on the main thread.
+                // Socket.IO callbacks arrive on its own background thread.
+                mainHandler.post {
+                    if (stopping) return@post
+                    try {
+                        handleSignal(payload)
+                    } catch (error: Throwable) {
+                        broadcastState("映像接続処理でエラー: ${error.javaClass.simpleName}: ${error.message ?: "unknown"}")
+                        closePeer()
+                    }
                 }
             }
             socket?.on("session:ended") {
