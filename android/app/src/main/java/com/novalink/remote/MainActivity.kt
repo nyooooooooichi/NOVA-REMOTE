@@ -147,6 +147,10 @@ class MainActivity : Activity() {
             registerReceiver(stateReceiver, filter)
         }
         receiverRegistered = true
+        if (intent.getBooleanExtra("openApproval", false)) {
+            intent.removeExtra("openApproval")
+            startService(Intent(this, RemoteSessionService::class.java).setAction(RemoteSessionService.ACTION_CHECK_PENDING))
+        }
     }
 
     override fun onStop() {
