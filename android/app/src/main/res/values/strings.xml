@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NOVA Remote</string>
+    <string name="accessibility_description">NOVA Remoteが、所有者の操作指示に応じてタップやスワイプを実行します。</string>
+</resources>
