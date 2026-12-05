@@ -160,7 +160,9 @@ async function startViewerPeer() {
       status("映像接続が不安定です。ネットワークまたはTURN設定を確認してください。");
     }
   };
-  const offer = await peer.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: true });
+  // Explicit recvonly transceiver is more reliable on iOS Safari than the legacy offerToReceiveVideo option.
+  peer.addTransceiver("video", { direction: "recvonly" });
+  const offer = await peer.createOffer();
   await peer.setLocalDescription(offer);
   socket.emit("signal", { type: "offer", sdp: offer.sdp });
 }
