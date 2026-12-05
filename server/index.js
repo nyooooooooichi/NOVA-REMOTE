@@ -10,7 +10,7 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 const WEB_DIR = path.join(__dirname, "..", "web");
 const rooms = new Map();
-const CODE_TTL_MS = 5 * 60 * 1000;
+const CODE_TTL_MS = 24 * 60 * 60 * 1000;
 const ATTEMPT_WINDOW_MS = 60 * 1000;
 const MAX_ATTEMPTS = 8;
 
@@ -39,6 +39,9 @@ function makeCode() {
 function getRoom(code) {
   const room = rooms.get(code);
   if (!room) return null;
+  const host = room.hostId && io.sockets.sockets.get(room.hostId);
+  // Keep the room alive while the Android host remains connected, even if browsers close.
+  if (host && host.connected) return room;
   if (Date.now() - room.createdAt > CODE_TTL_MS) {
     io.to(code).emit("session:ended", { reason: "expired" });
     rooms.delete(code);
@@ -86,7 +89,7 @@ io.on("connection", (socket) => {
     ack({ ok: true, code, expiresInSeconds: CODE_TTL_MS / 1000 });
   });
 
-  socket.on("viewer:request", ({ code } = {}, ack = () => {}) => {
+  socket.on("viewer:request", ({ code, viewerToken } = {}, ack = () => {}) => {
     if (!allowedAttempt(socket)) return ack({ ok: false, error: "試行回数が多すぎます。時間をおいてください。" });
     const normalizedCode = String(code || "");
     if (!/^\d{6}$/.test(normalizedCode) || socket.data.room) return ack({ ok: false, error: "コードが無効か、この接続は既に使用中です。" });
@@ -96,8 +99,22 @@ io.on("connection", (socket) => {
     socket.join(normalizedCode);
     socket.data.room = normalizedCode;
     socket.data.role = "viewer";
-    io.to(room.hostId).emit("host:approval-request", { code: normalizedCode });
-    ack({ ok: true, waitingForApproval: true });
+    const suppliedToken = String(viewerToken || "");
+    const tokenMatches = room.viewerTokenHash &&
+      suppliedToken.length >= 40 &&
+      crypto.timingSafeEqual(
+        Buffer.from(room.viewerTokenHash, "hex"),
+        crypto.createHash("sha256").update(suppliedToken).digest()
+      );
+    if (tokenMatches) {
+      room.approved = true;
+      io.to(socket.id).emit("session:approval", { approved: true });
+      ack({ ok: true, waitingForApproval: false, trusted: true });
+    } else {
+      room.approved = false;
+      io.to(room.hostId).emit("host:approval-request", { code: normalizedCode });
+      ack({ ok: true, waitingForApproval: true });
+    }
   });
 
   socket.on("host:approve", ({ approved } = {}) => {
@@ -105,7 +122,13 @@ io.on("connection", (socket) => {
     const room = code && getRoom(code);
     if (!room || socket.data.role !== "host" || room.hostId !== socket.id) return;
     room.approved = approved === true;
-    if (room.viewerId) io.to(room.viewerId).emit("session:approval", { approved: room.approved });
+    if (room.approved && room.viewerId) {
+      const viewerToken = crypto.randomBytes(32).toString("hex");
+      room.viewerTokenHash = crypto.createHash("sha256").update(viewerToken).digest("hex");
+      io.to(room.viewerId).emit("session:approval", { approved: true, viewerToken });
+    } else if (room.viewerId) {
+      io.to(room.viewerId).emit("session:approval", { approved: false });
+    }
     if (!room.approved && room.viewerId) {
       io.to(room.viewerId).emit("session:ended", { reason: "denied" });
       room.viewerId = null;
@@ -128,7 +151,16 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => {
     const code = socket.data.room;
     const room = code && rooms.get(code);
-    if (room && (room.hostId === socket.id || room.viewerId === socket.id)) endRoom(code, "disconnected");
+    if (!room) return;
+    if (room.viewerId === socket.id && socket.data.role === "viewer") {
+      // A browser tab closing must not stop the Android capture service.
+      room.viewerId = null;
+      room.approved = Boolean(room.viewerTokenHash);
+      return;
+    }
+    if (room.hostId === socket.id && socket.data.role === "host") {
+      endRoom(code, "host_disconnected");
+    }
   });
 });
 
