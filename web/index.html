@@ -29,7 +29,7 @@
         <div id="viewerStatus" class="hint" aria-live="polite">接続待機中</div>
       </article>
     </section>
-    <section class="screen panel"><div class="screen-head"><div><p class="eyebrow">LIVE DISPLAY</p><h3>Android画面</h3></div><div class="screen-actions"><span id="liveState" class="pill">OFFLINE</span><button id="fullscreenBtn" class="fullscreen-btn" type="button" aria-label="全画面表示" title="全画面表示">⛶ 全画面</button></div></div><div class="viewport"><div class="placeholder"><div class="phone">▯</div><p>接続が承認されると画面がここに表示されます。</p></div><video id="remoteVideo" autoplay playsinline></video></div></section>
+    <section class="screen panel"><div class="screen-head"><div><p class="eyebrow">LIVE DISPLAY</p><h3>Android画面</h3></div><div class="screen-actions"><span id="liveState" class="pill">OFFLINE</span><button id="fullscreenBtn" class="fullscreen-btn" type="button" aria-label="全画面表示" title="全画面表示">⛶ 全画面</button></div></div><div class="viewport"><div class="placeholder"><div class="phone">▯</div><p>接続が承認されると画面がここに表示されます。</p></div><video id="remoteVideo" autoplay muted playsinline webkit-playsinline></video></div></section>
     <footer><span>NOVA Remote · Prototype 0.3</span><span>接続はいつでもAndroid側から終了できます。</span></footer>
   </main>
   <script src="/socket.io/socket.io.js"></script><script src="/app.js"></script>
