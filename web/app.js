@@ -31,7 +31,7 @@ async function startViewerPeer() {
   closePeer();
   const config = await iceConfig();
   peer = new RTCPeerConnection(config);
-  controlChannel = peer.createDataChannel("nova-control", { ordered: true });
+  controlChannel = peer.createDataChannel("nova-control", { ordered: false, maxRetransmits: 1 });
   controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = (event) => {
@@ -104,7 +104,7 @@ video.addEventListener("pointermove", (event) => {
   if (!gesture) return;
   event.preventDefault();
   const now = performance.now() - gesture.startedAt;
-  if (now - lastPointAt < 12) return;
+  if (now - lastPointAt < 8) return;
   const point = videoPoint(event);
   const previous = gesture.points[gesture.points.length - 1];
   if (Math.abs(point.x - previous.x) + Math.abs(point.y - previous.y) > 0.0015) {
