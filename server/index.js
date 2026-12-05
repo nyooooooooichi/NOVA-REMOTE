@@ -47,9 +47,23 @@ function getRoom(code) {
   return room;
 }
 function endRoom(code, reason = "ended") {
-  if (!code || !rooms.has(code)) return;
+  if (!code) return;
+  const room = rooms.get(code);
+  if (!room) return;
+
   io.to(code).emit("session:ended", { reason });
   rooms.delete(code);
+
+  // Release both sockets so either side can start a fresh session
+  // after a disconnect, rejection, expiry, or explicit stop.
+  for (const socketId of [room.hostId, room.viewerId]) {
+    if (!socketId) continue;
+    const participant = io.sockets.sockets.get(socketId);
+    if (!participant) continue;
+    participant.leave(code);
+    delete participant.data.room;
+    delete participant.data.role;
+  }
 }
 function allowedAttempt(socket) {
   const now = Date.now();
