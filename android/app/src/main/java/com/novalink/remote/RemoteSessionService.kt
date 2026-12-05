@@ -292,7 +292,7 @@ class RemoteSessionService : Service() {
         textureHelper = null
         peerFactory?.dispose()
         peerFactory = null
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         broadcastState("停止しました")
     }
