@@ -90,8 +90,8 @@ class MainActivity : Activity() {
 
     private fun requestScreenCapture() {
         val url = serverInput.text.toString().trim().trimEnd('/')
-        if (!url.startsWith("https://") && !url.startsWith("http://")) {
-            stateText.text = "サーバーURLを入力してください。"
+        if (!url.startsWith("https://")) {
+            stateText.text = "安全のためHTTPSのサーバーURLを入力してください。"
             return
         }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
