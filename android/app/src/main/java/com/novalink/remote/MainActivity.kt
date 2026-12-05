@@ -12,13 +12,11 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 class MainActivity : Activity() {
-    private lateinit var serverInput: EditText
     private lateinit var stateText: TextView
     private lateinit var codeText: TextView
     private var receiverRegistered = false
@@ -51,11 +49,6 @@ class MainActivity : Activity() {
             textSize = 14f
             setPadding(0, 12, 0, 20)
         }
-        serverInput = EditText(this).apply {
-            hint = "サーバーURL (https://...)"
-            setSingleLine(true)
-            textSize = 14f
-        }
         val startButton = Button(this).apply {
             text = "画面共有を開始"
             setOnClickListener { requestScreenCapture() }
@@ -82,18 +75,13 @@ class MainActivity : Activity() {
             textSize = 24f
             setPadding(0, 8, 0, 8)
         }
-        listOf(title, description, serverInput, startButton, accessibilityButton, stopButton, stateText, codeText).forEach {
+        listOf(title, description, startButton, accessibilityButton, stopButton, stateText, codeText).forEach {
             layout.addView(it, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         setContentView(layout)
     }
 
     private fun requestScreenCapture() {
-        val url = serverInput.text.toString().trim().trimEnd('/')
-        if (!url.startsWith("https://")) {
-            stateText.text = "安全のためHTTPSのサーバーURLを入力してください。"
-            return
-        }
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
     }
@@ -108,7 +96,7 @@ class MainActivity : Activity() {
         }
         val serviceIntent = Intent(this, RemoteSessionService::class.java).apply {
             action = RemoteSessionService.ACTION_START
-            putExtra(RemoteSessionService.EXTRA_SERVER_URL, serverInput.text.toString().trim().trimEnd('/'))
+            putExtra(RemoteSessionService.EXTRA_SERVER_URL, SERVER_URL)
             putExtra(RemoteSessionService.EXTRA_RESULT_CODE, resultCode)
             putExtra(RemoteSessionService.EXTRA_RESULT_DATA, data)
         }
@@ -161,5 +149,8 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    companion object { private const val REQUEST_CAPTURE = 4102 }
+    companion object {
+        private const val REQUEST_CAPTURE = 4102
+        private const val SERVER_URL = "https://nova-remote.onrender.com"
+    }
 }
