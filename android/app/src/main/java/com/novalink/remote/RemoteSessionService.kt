@@ -49,7 +49,7 @@ class RemoteSessionService : Service() {
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     @Volatile private var approved = false
-    private var stopping = false
+    @Volatile private var stopping = false
     private var pendingApproval = false
     private val pendingIce = mutableListOf<IceCandidate>()
     @Volatile private var configuredIceServers: List<PeerConnection.IceServer> = defaultIceServers()
@@ -118,8 +118,12 @@ class RemoteSessionService : Service() {
         textureHelper = SurfaceTextureHelper.create("NOVA-Capture", egl!!.eglBaseContext)
         capturer = ScreenCapturerAndroid(permissionData, object : MediaProjection.Callback() {
             override fun onStop() {
-                broadcastState("画面共有が終了しました")
-                stopSession()
+                mainHandler.post {
+                    if (!stopping) {
+                        broadcastState("画面共有が終了しました")
+                        stopSession()
+                    }
+                }
             }
         })
         capturer!!.initialize(textureHelper, applicationContext, videoSource!!.capturerObserver)
@@ -220,8 +224,12 @@ class RemoteSessionService : Service() {
                 }
             }
             socket?.on("session:ended") {
-                broadcastState("リモート側でセッションが終了しました")
-                stopSession()
+                mainHandler.post {
+                    if (!stopping) {
+                        broadcastState("リモート側でセッションが終了しました")
+                        stopSession()
+                    }
+                }
             }
             socket?.on(Socket.EVENT_CONNECT_ERROR) { args ->
                 broadcastState("サーバー接続エラー: ${args.firstOrNull() ?: "unknown"}")
@@ -293,36 +301,56 @@ class RemoteSessionService : Service() {
     }
 
     private fun handleSignal(payload: JSONObject) {
+        if (stopping) return
         when (payload.optString("type")) {
             "offer" -> {
                 approved = true
                 createPeer()
+                val activePeer = peer ?: return
                 val sdp = payload.optString("sdp")
-                peer?.setRemoteDescription(object : SdpObserver {
+                activePeer.setRemoteDescription(object : SdpObserver {
                     override fun onCreateSuccess(description: SessionDescription) = Unit
                     override fun onSetSuccess() {
-                        synchronized(pendingIce) {
-                            pendingIce.forEach { peer?.addIceCandidate(it) }
-                            pendingIce.clear()
-                        }
-                        peer?.createAnswer(object : SdpObserver {
-                            override fun onCreateSuccess(answer: SessionDescription) {
-                                peer?.setLocalDescription(object : SdpObserver {
-                                    override fun onCreateSuccess(description: SessionDescription) = Unit
-                                    override fun onSetSuccess() {
-                                        socket?.emit("signal", JSONObject().put("type", "answer").put("sdp", answer.description))
-                                    }
-                                    override fun onCreateFailure(error: String) = broadcastState("SDP設定エラー: $error")
-                                    override fun onSetFailure(error: String) = broadcastState("SDP設定エラー: $error")
-                                }, answer)
+                        // SDP callbacks run on WebRTC's signaling thread. Marshal every
+                        // follow-up PeerConnection operation onto the service main thread,
+                        // where peer creation and teardown are also serialized.
+                        mainHandler.post {
+                            if (stopping || peer !== activePeer) return@post
+                            while (pendingIce.isNotEmpty()) {
+                                activePeer.addIceCandidate(pendingIce.removeAt(0))
                             }
-                            override fun onSetSuccess() = Unit
-                            override fun onCreateFailure(error: String) = broadcastState("応答作成エラー: $error")
-                            override fun onSetFailure(error: String) = broadcastState("応答設定エラー: $error")
-                        }, MediaConstraints())
+                            activePeer.createAnswer(object : SdpObserver {
+                                override fun onCreateSuccess(answer: SessionDescription) {
+                                    mainHandler.post {
+                                        if (stopping || peer !== activePeer) return@post
+                                        activePeer.setLocalDescription(object : SdpObserver {
+                                            override fun onCreateSuccess(description: SessionDescription) = Unit
+                                            override fun onSetSuccess() {
+                                                if (!stopping && peer === activePeer) {
+                                                    socket?.emit("signal", JSONObject()
+                                                        .put("type", "answer")
+                                                        .put("sdp", answer.description))
+                                                }
+                                            }
+                                            override fun onCreateFailure(error: String) =
+                                                broadcastState("SDP設定エラー: $error")
+                                            override fun onSetFailure(error: String) =
+                                                broadcastState("SDP設定エラー: $error")
+                                        }, answer)
+                                    }
+                                }
+                                override fun onSetSuccess() = Unit
+                                override fun onCreateFailure(error: String) =
+                                    broadcastState("応答作成エラー: $error")
+                                override fun onSetFailure(error: String) =
+                                    broadcastState("応答設定エラー: $error")
+                            }, MediaConstraints())
+                        }
                     }
-                    override fun onCreateFailure(error: String) = broadcastState("Offer設定エラー: $error")
-                    override fun onSetFailure(error: String) = broadcastState("Offer設定エラー: $error")
+                    override fun onCreateFailure(error: String) =
+                        broadcastState("Offer設定エラー: $error")
+                    override fun onSetFailure(error: String) =
+                        broadcastState("Offer設定エラー: $error")
                 }, SessionDescription(SessionDescription.Type.OFFER, sdp))
             }
             "ice" -> {
@@ -332,13 +360,23 @@ class RemoteSessionService : Service() {
                     candidate.optInt("sdpMLineIndex"),
                     candidate.optString("candidate")
                 )
-                if (peer?.remoteDescription != null) peer?.addIceCandidate(ice)
-                else synchronized(pendingIce) { pendingIce.add(ice) }
+                val activePeer = peer
+                if (activePeer != null && activePeer.remoteDescription != null) {
+                    activePeer.addIceCandidate(ice)
+                } else {
+                    pendingIce.add(ice)
+                }
             }
         }
     }
 
     private fun stopSession() {
+        // Socket.IO and MediaProjection callbacks may arrive off the main thread.
+        // Serialize teardown with all PeerConnection operations.
+        if (Looper.myLooper() !== Looper.getMainLooper()) {
+            mainHandler.post { stopSession() }
+            return
+        }
         if (stopping) return
         stopping = true
         try { socket?.emit("session:stop") } catch (_: Exception) { }
