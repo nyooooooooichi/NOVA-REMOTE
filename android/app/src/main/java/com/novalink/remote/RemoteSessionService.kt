@@ -2,6 +2,7 @@ package com.novalink.remote
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.PendingIntent
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
@@ -41,7 +42,7 @@ class RemoteSessionService : Service() {
     private var videoTrack: VideoTrack? = null
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
-    private var approved = false
+    @Volatile private var approved = false
     private var stopping = false
     private val pendingIce = mutableListOf<IceCandidate>()
 
@@ -152,6 +153,10 @@ class RemoteSessionService : Service() {
             socket?.on("signal") { args ->
                 val payload = args.firstOrNull() as? JSONObject ?: return@on
                 handleSignal(payload)
+            }
+            socket?.on("session:ended") {
+                broadcastState("リモート側でセッションが終了しました")
+                stopSession()
             }
             socket?.on(Socket.EVENT_CONNECT_ERROR) { args ->
                 broadcastState("サーバー接続エラー: ${args.firstOrNull() ?: "unknown"}")
@@ -316,6 +321,19 @@ class RemoteSessionService : Service() {
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("NOVA Remote")
             .setContentText(message)
+            .setContentIntent(PendingIntent.getActivity(
+                this, 7202, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "共有を停止",
+                PendingIntent.getService(
+                    this, 7203,
+                    Intent(this, RemoteSessionService::class.java).setAction(ACTION_STOP),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
