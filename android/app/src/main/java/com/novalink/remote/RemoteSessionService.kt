@@ -44,6 +44,7 @@ class RemoteSessionService : Service() {
     private var textureHelper: SurfaceTextureHelper? = null
     @Volatile private var approved = false
     private var stopping = false
+    private var pendingApproval = false
     private val pendingIce = mutableListOf<IceCandidate>()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -55,10 +56,12 @@ class RemoteSessionService : Service() {
                 val allow = intent.getBooleanExtra(EXTRA_APPROVED, false)
                 socket?.emit("host:approve", JSONObject().put("approved", allow))
                 approved = allow
+                pendingApproval = false
                 if (!allow) closePeer()
                 broadcastState(if (allow) "接続を許可しました" else "接続を拒否しました")
             }
             ACTION_STOP -> stopSession()
+            ACTION_CHECK_PENDING -> if (pendingApproval) sendBroadcast(Intent(ACTION_APPROVAL_REQUEST).setPackage(packageName))
         }
         return START_NOT_STICKY
     }
@@ -146,6 +149,7 @@ class RemoteSessionService : Service() {
                 })
             }
             socket?.on("host:approval-request") {
+                pendingApproval = true
                 val request = Intent(ACTION_APPROVAL_REQUEST).setPackage(packageName)
                 sendBroadcast(request)
                 updateNotification("接続リクエストがあります。アプリで確認してください")
@@ -321,7 +325,7 @@ class RemoteSessionService : Service() {
             .setContentTitle("NOVA Remote")
             .setContentText(message)
             .setContentIntent(PendingIntent.getActivity(
-                this, 7202, Intent(this, MainActivity::class.java),
+                this, 7202, Intent(this, MainActivity::class.java).putExtra("openApproval", true),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             ))
             .addAction(
@@ -345,6 +349,7 @@ class RemoteSessionService : Service() {
         const val ACTION_START = "com.novalink.remote.START"
         const val ACTION_STOP = "com.novalink.remote.STOP"
         const val ACTION_APPROVE = "com.novalink.remote.APPROVE"
+        const val ACTION_CHECK_PENDING = "com.novalink.remote.CHECK_PENDING"
         const val ACTION_STATE = "com.novalink.remote.STATE"
         const val ACTION_APPROVAL_REQUEST = "com.novalink.remote.APPROVAL_REQUEST"
         const val EXTRA_SERVER_URL = "server_url"
