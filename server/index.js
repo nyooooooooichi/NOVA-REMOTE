@@ -16,6 +16,19 @@ const MAX_ATTEMPTS = 8;
 
 app.use(express.static(WEB_DIR));
 app.get("/health", (_req, res) => res.json({ ok: true, service: "NOVA Remote", version: "0.2.0" }));
+app.get("/ice-config", (_req, res) => {
+  const iceServers = [
+    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
+  ];
+  if (process.env.TURN_URL && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    iceServers.push({
+      urls: process.env.TURN_URL.split(",").map((value) => value.trim()).filter(Boolean),
+      username: process.env.TURN_USERNAME,
+      credential: process.env.TURN_CREDENTIAL
+    });
+  }
+  res.set("Cache-Control", "no-store").json({ iceServers });
+});
 
 function makeCode() {
   return String(crypto.randomInt(100000, 1000000));
