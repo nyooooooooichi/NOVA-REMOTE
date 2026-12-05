@@ -20,11 +20,14 @@ app.get("/ice-config", (_req, res) => {
   const iceServers = [
     { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }
   ];
-  if (process.env.TURN_URL && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+  if (process.env.TURN_URL && process.env.TURN_SHARED_SECRET) {
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const username = `${expiresAt}:${crypto.randomBytes(8).toString("hex")}`;
+    const credential = crypto.createHmac("sha1", process.env.TURN_SHARED_SECRET).update(username).digest("base64");
     iceServers.push({
       urls: process.env.TURN_URL.split(",").map((value) => value.trim()).filter(Boolean),
-      username: process.env.TURN_USERNAME,
-      credential: process.env.TURN_CREDENTIAL
+      username,
+      credential
     });
   }
   res.set("Cache-Control", "no-store").json({ iceServers });
