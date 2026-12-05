@@ -99,7 +99,7 @@ async function startViewerPeer() {
   closePeer();
   const config = await iceConfig();
   peer = new RTCPeerConnection(config);
-  controlChannel = peer.createDataChannel("nova-control", { ordered: false, maxRetransmits: 1 });
+  controlChannel = peer.createDataChannel("nova-control", { ordered: true });
   controlChannel.onopen = () => status("映像・操作チャネルを確立しました。");
   controlChannel.onclose = () => status("操作チャネルが切断されました。");
   peer.ontrack = async (event) => {
@@ -194,25 +194,61 @@ function videoPoint(event) {
   };
 }
 const video = $("remoteVideo");
+function sendControl(packet) {
+  if (!controlChannel || controlChannel.readyState !== "open") return false;
+  if (controlChannel.bufferedAmount > 96 * 1024) return false;
+  controlChannel.send(JSON.stringify(packet));
+  return true;
+}
 video.addEventListener("pointerdown", (event) => {
   if (!controlChannel || controlChannel.readyState !== "open") return;
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
   video.setPointerCapture(event.pointerId);
   const point = videoPoint(event);
-  gesture = { startedAt: performance.now(), points: [{ ...point, t: 0 }] };
-  lastPointAt = 0;
+  gesture = {
+    startedAt: performance.now(),
+    points: [{ ...point, t: 0 }],
+    streaming: false,
+    lastSentAt: 0
+  };
 });
 video.addEventListener("pointermove", (event) => {
   if (!gesture) return;
   event.preventDefault();
   const now = performance.now() - gesture.startedAt;
-  if (now - lastPointAt < 8) return;
   const point = videoPoint(event);
   const previous = gesture.points[gesture.points.length - 1];
-  if (Math.abs(point.x - previous.x) + Math.abs(point.y - previous.y) > 0.0015) {
-    gesture.points.push({ ...point, t: Math.round(now) });
-    lastPointAt = now;
+  const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+  if (distance < 0.0012) return;
+  gesture.points.push({ ...point, t: Math.round(now) });
+
+  // Start a continuous Android stroke only after the pointer has clearly moved.
+  if (!gesture.streaming) {
+    const totalDistance = gesture.points.reduce((sum, p, i) =>
+      i ? sum + Math.hypot(p.x - gesture.points[i - 1].x, p.y - gesture.points[i - 1].y) : 0, 0);
+    if (totalDistance < 0.006) return;
+    gesture.streaming = sendControl({
+      type: "gesture:start",
+      point: gesture.points[0]
+    });
+    if (!gesture.streaming) return;
+    const initialPoints = gesture.points.slice(1);
+    if (initialPoints.length) {
+      sendControl({ type: "gesture:move", points: initialPoints });
+    }
+    gesture.lastSentAt = now;
+    return;
+  }
+
+  // Keep input near 60 Hz; the reliable ordered data channel preserves stroke order.
+  if (now - gesture.lastSentAt >= 16) {
+    const points = gesture.points.splice(1);
+    if (points.length) {
+      sendControl({ type: "gesture:move", points });
+      gesture.points = [gesture.points[0] || point];
+    }
+    gesture.lastSentAt = now;
   }
 });
 function finishGesture(event) {
@@ -221,26 +257,32 @@ function finishGesture(event) {
   const now = performance.now() - gesture.startedAt;
   const point = videoPoint(event);
   const previous = gesture.points[gesture.points.length - 1];
-  if (!previous || Math.abs(point.x - previous.x) + Math.abs(point.y - previous.y) > 0.0005) {
+  if (!previous || Math.hypot(point.x - previous.x, point.y - previous.y) > 0.0005) {
     gesture.points.push({ ...point, t: Math.round(now) });
   }
-  const points = gesture.points.slice(-120);
-  const distance = points.reduce((sum, p, i) => {
-    if (!i) return sum;
-    return sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y);
-  }, 0);
-  const kind = distance < 0.012 ? (now >= 500 ? "longpress" : "tap") : "swipe";
-  if (controlChannel && controlChannel.readyState === "open") {
-    controlChannel.send(JSON.stringify({
-      type: "gesture", kind,
+
+  if (gesture.streaming) {
+    const remaining = gesture.points.slice(1);
+    sendControl({ type: "gesture:end", points: remaining });
+  } else {
+    const points = gesture.points;
+    const distance = points.reduce((sum, p, i) =>
+      i ? sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0, 0);
+    const kind = distance < 0.012 ? (now >= 500 ? "longpress" : "tap") : "swipe";
+    sendControl({
+      type: "gesture",
+      kind,
       durationMs: Math.max(1, Math.min(5000, Math.round(now))),
-      points
-    }));
+      points: points.slice(-120)
+    });
   }
   gesture = null;
 }
 video.addEventListener("pointerup", finishGesture);
-video.addEventListener("pointercancel", () => { gesture = null; });
+video.addEventListener("pointercancel", () => {
+  if (gesture?.streaming) sendControl({ type: "gesture:end", points: [] });
+  gesture = null;
+});
 
 $("connect").addEventListener("click", requestViewerConnection);
 
