@@ -156,6 +156,7 @@ io.on("connection", (socket) => {
       // A browser tab closing must not stop the Android capture service.
       room.viewerId = null;
       room.approved = Boolean(room.viewerTokenHash);
+      io.to(room.hostId).emit("viewer:disconnected");
       return;
     }
     if (room.hostId === socket.id && socket.data.role === "host") {
