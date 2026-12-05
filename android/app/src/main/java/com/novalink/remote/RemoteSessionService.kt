@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.util.DisplayMetrics
@@ -36,7 +34,6 @@ import java.nio.ByteBuffer
 
 class RemoteSessionService : Service() {
     private var socket: Socket? = null
-    private var projection: MediaProjection? = null
     private var capturer: ScreenCapturerAndroid? = null
     private var peerFactory: PeerConnectionFactory? = null
     private var peer: PeerConnection? = null
@@ -128,8 +125,8 @@ class RemoteSessionService : Service() {
     }
 
     private fun connectSignaling(url: String) {
-        if (!(url.startsWith("https://") || url.startsWith("http://"))) {
-            broadcastState("サーバーURLが正しくありません")
+        if (!url.startsWith("https://")) {
+            broadcastState("HTTPSのサーバーURLが必要です")
             stopSession()
             return
         }
