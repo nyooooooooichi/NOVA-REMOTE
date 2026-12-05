@@ -45,6 +45,8 @@ class RemoteSessionService : Service() {
     private var egl: EglBase? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var approved = false
+    private var stopping = false
+    private val pendingIce = mutableListOf<IceCandidate>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,6 +67,7 @@ class RemoteSessionService : Service() {
 
     private fun startSession(intent: Intent) {
         if (socket != null) return
+        stopping = false
         createNotificationChannel()
         val notification = buildNotification("画面共有の準備中")
         if (Build.VERSION.SDK_INT >= 29) {
@@ -83,14 +86,6 @@ class RemoteSessionService : Service() {
             return
         }
         try {
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = manager.getMediaProjection(resultCode, resultData)
-            projection?.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    broadcastState("Androidによって画面共有が停止されました")
-                    stopSession()
-                }
-            }, null)
             startCapture(resultData)
             connectSignaling(intent.getStringExtra(EXTRA_SERVER_URL).orEmpty())
         } catch (error: Exception) {
@@ -239,6 +234,10 @@ class RemoteSessionService : Service() {
                 peer?.setRemoteDescription(object : SdpObserver {
                     override fun onCreateSuccess(description: SessionDescription) = Unit
                     override fun onSetSuccess() {
+                        synchronized(pendingIce) {
+                            pendingIce.forEach { peer?.addIceCandidate(it) }
+                            pendingIce.clear()
+                        }
                         peer?.createAnswer(object : SdpObserver {
                             override fun onCreateSuccess(answer: SessionDescription) {
                                 peer?.setLocalDescription(object : SdpObserver {
@@ -261,16 +260,20 @@ class RemoteSessionService : Service() {
             }
             "ice" -> {
                 val candidate = payload.optJSONObject("candidate") ?: return
-                peer?.addIceCandidate(IceCandidate(
+                val ice = IceCandidate(
                     candidate.optString("sdpMid"),
                     candidate.optInt("sdpMLineIndex"),
                     candidate.optString("candidate")
-                ))
+                )
+                if (peer?.remoteDescription != null) peer?.addIceCandidate(ice)
+                else synchronized(pendingIce) { pendingIce.add(ice) }
             }
         }
     }
 
     private fun stopSession() {
+        if (stopping) return
+        stopping = true
         try { socket?.emit("session:stop") } catch (_: Exception) { }
         socket?.disconnect()
         socket?.off()
@@ -287,8 +290,6 @@ class RemoteSessionService : Service() {
         textureHelper = null
         peerFactory?.dispose()
         peerFactory = null
-        projection?.stop()
-        projection = null
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
         stopSelf()
         broadcastState("停止しました")
