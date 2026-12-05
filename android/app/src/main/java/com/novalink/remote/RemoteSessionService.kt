@@ -109,7 +109,15 @@ class RemoteSessionService : Service() {
         egl = EglBase.create()
         val encoder = DefaultVideoEncoderFactory(egl!!.eglBaseContext, false, false)
         val decoder = DefaultVideoDecoderFactory(egl!!.eglBaseContext)
+        // Avoid WebRTC's Android NetworkMonitor callback registration. On some
+        // Android devices repeated PeerConnectionFactory lifecycles can trigger
+        // ConnectivityManager callback exhaustion inside WebRTC's network_thread,
+        // which aborts the whole process through JNI.
+        val factoryOptions = PeerConnectionFactory.Options().apply {
+            disableNetworkMonitor = true
+        }
         peerFactory = PeerConnectionFactory.builder()
+            .setOptions(factoryOptions)
             .setVideoEncoderFactory(encoder)
             .setVideoDecoderFactory(decoder)
             .createPeerConnectionFactory()
